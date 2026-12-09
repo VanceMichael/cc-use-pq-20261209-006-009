@@ -157,3 +157,66 @@ test('file helpers bound reads and finish or clean a staged replacement',async t
   assert.equal(verified.packets.length,2);
   assert.equal(verified.fingerprint,archive.subarray(-32).toString('hex'));
 });
+
+test('official qualification names the round, verifies the decision and leaves the old board alone',async t=>{
+  const f=await workspace(t);
+  const rules=join(f.folder,'rules.json');
+  const decision=join(f.folder,'decision.json');
+  const material={title:'河湾正式晋级口径',version:2,
+    groups:{a:{slots:1,criteria:['points','goal-difference','goals-for',
+      'head-to-head-points','head-to-head-difference','head-to-head-for']}},
+    applicableWhenFinal:['creek-bay','pine-creek','bay-pine']};
+  const text=JSON.stringify(material,null,2);
+  await writeFile(rules,text);
+  await writeFile(join(f.folder,'rules-truncated.json'),text.slice(0,Math.floor(text.length*0.4)));
+  // creek wins both of its meetings, so a complete group has an outright leader
+  const win=(match:string,recorder:string,serial:number,side:'home'|'away'):Buffer=>packet({
+    match,recorder,serial,actions:[
+      {sequence:1,second:0,kind:'start'},
+      {sequence:2,second:100,kind:'goal',side,actor:1,own:false},
+      {sequence:3,second:300,kind:'half'},{sequence:4,second:300,kind:'resume'},
+      {sequence:5,second:600,kind:'finish'}]});
+  await writeFile(join(f.folder,'leader'),win('creek-bay','field-one',1,'home'));
+  await writeFile(join(f.folder,'creek-away'),win('pine-creek','field-two',1,'away'));
+  await writeFile(join(f.folder,'bay-over-pine'),win('bay-pine','field-one',2,'home'));
+  cli(['archive',f.schedule,f.archive,join(f.folder,'leader'),join(f.folder,'creek-away')]);
+  const before=cli(['qualify',f.archive,'a','1']);
+  assert.equal(before.projected[0],'creek');
+  assert.equal(cli(['qualify',f.archive,'a',join(f.folder,'rules-truncated.json'),decision],1).reason,'invalid');
+  const official=cli(['qualify',f.archive,'a',rules,decision]);
+  assert.equal(official.confirmed,false);
+  assert.equal(official.rules.inForce,false);
+  assert.deepEqual(official.projected,['creek']);
+  assert.match(official.rules.reason,/not in force/);
+  const stored=JSON.parse(await readFile(decision,'utf8'));
+  assert.equal(typeof stored.decision,'string');
+  assert.equal(cli(['check-qualification',f.archive,rules,decision]).matches,true);
+  // the late bay-pine packet now completes the group for the official board...
+  cli(['archive',f.schedule,join(f.folder,'later.archive'),
+    join(f.folder,'leader'),join(f.folder,'creek-away'),join(f.folder,'bay-over-pine')]);
+  const settled=cli(['qualify',join(f.folder,'later.archive'),'a',rules,
+    join(f.folder,'later-decision.json')]);
+  assert.equal(settled.confirmed,true);
+  assert.deepEqual(settled.definite,['creek']);
+  // ...but the decision saved from the earlier archive still repeats unchanged,
+  // and the earlier publication has not been rewritten by the late packet.
+  assert.equal(cli(['check-qualification',f.archive,rules,decision]).matches,true);
+  assert.deepEqual(cli(['qualify',f.archive,'a','1']).projected,['creek']);
+});
+
+test('a wrong-fixture packet and a damaged rules file leave published boards intact',async t=>{
+  const f=await workspace(t);
+  const rules=join(f.folder,'rules.json');
+  await writeFile(rules,JSON.stringify({title:'规则',version:1,
+    groups:{a:{slots:1,criteria:['points','goal-difference','goals-for','head-to-head-points']}},
+    applicableWhenFinal:['creek-bay','pine-creek','bay-pine']},null,2));
+  cli(['archive',f.schedule,f.archive,f.preview,f.second]);
+  const board=cli(['group',f.archive,'a']);
+  const wrong=join(f.folder,'wrong');
+  await writeFile(wrong,packet({...first,recorder:'field-two'}));
+  assert.equal(cli(['archive',f.schedule,f.archive,wrong],1).reason,'rules');
+  assert.deepEqual(cli(['group',f.archive,'a']).rows,board.rows);
+  const truncated=join(f.folder,'short-rules');
+  await writeFile(truncated,'{"title":"规则","version":1,"groups":{"a":{"slots":1,"criteria":[');
+  assert.equal(cli(['qualify',f.archive,'a',truncated,join(f.folder,'out')],1).reason,'invalid');
+});

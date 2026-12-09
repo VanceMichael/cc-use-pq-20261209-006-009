@@ -3,11 +3,12 @@ import { compileBundle } from './bundle/import.js';
 import { decodeMatch, MAX_BUNDLE, MAX_EVENTS, MAX_SECOND } from './bundle/match.js';
 import { int, key, MatchError } from './bundle/wire.js';
 import { parseLeague } from './competition/register.js';
+import { readRules, ruleFingerprint } from './competition/rules.js';
 import { boundedFile, saveResult } from './desk/files.js';
 import { audit, compareGroups, matchTimeline } from './desk/ledger.js';
 import { checkReport, groupEvidence, manifest } from './desk/provenance.js';
 import { benchEvidence, discipline, leadWindows, teamReview } from './desk/summary.js';
-import { qualification } from './desk/qualification.js';
+import { qualification, qualify, verifyDecision, type QualificationRequest } from './desk/qualification.js';
 import { scoreAt, technical } from './desk/technical.js';
 
 const commands = [
@@ -27,6 +28,8 @@ const commands = [
   'bench ARCHIVE TEAM',
   'lead ARCHIVE MATCH',
   'qualify ARCHIVE GROUP SLOTS',
+  'qualify ARCHIVE GROUP RULES-FILE OUTPUT',
+  'check-qualification ARCHIVE RULES-FILE DECISION',
 ];
 
 function print(response: unknown): void {
@@ -157,6 +160,32 @@ async function query(command:string,args:string[]):Promise<boolean> {
   }
   if (command==='qualify' && args.length===3) {
     print(qualification((await evaluate(args[0])).report,args[1],sized(args[2],64)));
+    return true;
+  }
+  if (command==='qualify' && args.length===4) {
+    const {source,report}=await evaluate(args[0]);
+    const rules=readRules(await boundedFile(args[2],MAX_SCHEDULE));
+    const request:QualificationRequest={league:parseLeague(source.catalogue),rules,rulesLabel:args[2]};
+    const result=qualify(report,args[1],undefined,request);
+    await saveResult(args[3],JSON.stringify(result,null,2)+'\n');
+    print(result);
+    return true;
+  }
+  if (command==='check-qualification' && args.length===3) {
+    const {source,report}=await evaluate(args[0]);
+    const rules=readRules(await boundedFile(args[1],MAX_SCHEDULE));
+    const request:QualificationRequest={league:parseLeague(source.catalogue),rules,rulesLabel:args[1]};
+    const saved=readJson(await boundedFile(args[2],MAX_SCHEDULE),'saved qualification decision');
+    if (!saved || typeof saved!=='object' || Array.isArray(saved)) {
+      throw new MatchError('invalid','saved decision must be an object');
+    }
+    const group=key((saved as {group?:unknown}).group,'decision group');
+    const verified=verifyDecision(saved,report,group,request);
+    print({ ...verified,source:report.fingerprint,
+      rules:{ source:ruleFingerprint(rules),version:rules.version,title:rules.title } });
+    if (!verified.matches) {
+      process.exitCode=2;
+    }
     return true;
   }
   if (command==='compare' && args.length===2) {

@@ -16,6 +16,9 @@
 - `npm start -- timeline ARCHIVE MATCH FIRST LAST` 按包含起止序号的范围回看，`score-at ARCHIVE MATCH SECOND` 查询某秒内行动结束后的比分。相同时钟秒按事件顺序记录。
 - `npm start -- players ARCHIVE MATCH` 查看换人和红黄牌影响下的个人在场时间，`bench ARCHIVE TEAM` 查看换人出处，`discipline ARCHIVE [GROUP]` 汇总已完赛的处罚，`lead ARCHIVE MATCH` 查询领先时间，`team ARCHIVE TEAM` 查询积分证据和赛程。
 - `npm start -- compare BEFORE-ARCHIVE AFTER-ARCHIVE` 比较同一参赛范围两次检查的名次、比分变化与原始来源。
+- `npm start -- qualify ARCHIVE GROUP RULES-FILE DECISION` 按规则材料给出的正式口径重算晋级：声明 `slots` 与逐条比较 `criteria`，同分块按需使用组内小表（`head-to-head-points` 等）。仅在规则所列决定比赛均完赛、组内赛程齐备且晋级边界被证据分开时 `confirmed` 为真并给出 `definite`；否则只给 `projected` 与待决名单 `tied`、`open`、`openMiniTable`。`basis` 列出组内相遇所用场次、比分与各小表来源。三队同分时须三场互相交锋都完赛，只相遇两队不代表小表闭合。无 `confirmed` 不按队名破平。
+- `npm start -- check-qualification ARCHIVE RULES-FILE DECISION` 用该存档与规则材料重算已存决定；结果不同返回退出码 2。较早存档的决定用当时输入仍可复算，新到、错场或损坏的来件不改写旧决定。
+- 旧口径 `qualify ARCHIVE GROUP SLOTS` 仅比较全组积分、净胜球、进球，给出当时可发布的暂定信息；它不读规则材料，也不使用小表。
 
 ## 资料契约
 
@@ -24,3 +27,5 @@
 单场编辑记录声明 `match`、`recorder`、`serial` 及按写入顺序排列的 `actions`。每项有 `kind`、`second` 和可选的 `sequence`。阶段动作为 `start`、`half`、`resume`、`finish`。开场在零时刻，休息采用停止的比赛时钟，进球按当前有效球员确认，乌龙计入对方；换入者必须有资格且未曾上场。已被红牌或同场两黄罚下的球员不能参与后续动作。具体字段可参考 `examples/sample.ts`。
 
 单场包与证据合档分别带有版本、小端长度、内部条目范围和内容摘要。非法字段、截断、额外尾部、声明冲突均有独立报错。摘要供离线发现不一致，在信任的本地环境使用。已知设备许可取自另行准备的赛程资料。
+
+规则材料 JSON 有 `title`、`version` 与 `groups`：每组给出 `slots` 及逐条比较的 `criteria`。可用步骤为 `points`、`goal-difference`、`goals-for`、`head-to-head-points`、`head-to-head-difference`、`head-to-head-for`。`applicableWhenFinal` 列出决定生效前必须完赛的场次，须在本赛程中排定。材料被截断（字符串未完或括号未闭合）按 `invalid` 拒绝，可读的开头不能替代缺失的后段；未提供有效材料时正式口径不予适用，`confirmed` 保持为假。
